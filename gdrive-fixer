@@ -44,8 +44,9 @@ Local-only macOS disk cleanup menu for Google Drive for desktop.
 Nothing in Google Drive cloud storage is ever changed or deleted.
 
 Options:
-  --dry-run    Show what would happen without changing anything
-  --help       Show this help message and exit
+  --dry-run           Show what would happen without changing anything
+  --test-one <path>   Run Option 1 on one file with extra confirmation
+  --help              Show this help message and exit
 EOF
 }
 
@@ -58,12 +59,21 @@ _gdf_wait_keypress() {
 }
 
 main() {
+  local test_one_path=""
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --dry-run)
         GDF_DRY_RUN=1
         export GDF_DRY_RUN
         shift
+        ;;
+      --test-one)
+        if [ "$#" -lt 2 ]; then
+          printf 'Error: --test-one requires a path argument\n' >&2
+          exit 2
+        fi
+        test_one_path="$2"
+        shift 2
         ;;
       --help | -h)
         _gdf_usage
@@ -78,6 +88,11 @@ main() {
   done
 
   gdf_log "Started gdrive-fixer (dry_run=$GDF_DRY_RUN)"
+
+  if [ -n "$test_one_path" ]; then
+    gdf_run_test_one "$test_one_path"
+    exit $?
+  fi
 
   while true; do
     local free_space
