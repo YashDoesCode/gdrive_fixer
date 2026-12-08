@@ -198,7 +198,7 @@ gdf_run_option1() {
         exp="$entry"
       fi
 
-      picker_items+=("${entry}|${bname}|${bytes}|[${account_label} | ${status_tag}]|${exp}")
+      picker_items+=("${entry}|${bname}|${bytes}|[${account_label} - ${status_tag}]|${exp}")
     done < <(find "$scan_root" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
   done < <(find "$cloud_root" -mindepth 1 -maxdepth 1 -type d -name 'GoogleDrive-*' -print0 2>/dev/null)
 
@@ -241,7 +241,7 @@ gdf_run_option1() {
         gdf_log "Failed offline-off: $target"
         continue
       fi
-    elif [ -d "$target" ]; then
+    elif [ -d "$target" ] && [ "${GDF_DRY_RUN:-0}" != "1" ] && [ -n "${GDF_OFFLINE_OFF_CMD:-}" ]; then
       local child pinned_failed=0
       while IFS= read -r -d '' child; do
         if _gdf_is_pinned "$child"; then
