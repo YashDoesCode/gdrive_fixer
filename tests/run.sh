@@ -215,7 +215,7 @@ test_option2_and_protected_files() {
   mkdir -p "$base"
   setup_fake_env "$base"
 
-  # Run Option 2 with confirmation 'y'
+  # Run Option 2 with A (select all) and confirmation 'y'
   GDF_DRIVEFS_ROOT="$base/drivefs" \
     GDF_GROUP_CONTAINER_ROOT="$base/group" \
     GDF_CLOUDSTORAGE_ROOT="$base/cloud" \
@@ -226,7 +226,7 @@ test_option2_and_protected_files() {
     GDF_OPEN_DRIVE_CMD="$base/calls/open_stub.sh" \
     GDF_TEST_CALLS_LOG="$base/calls/log.txt" \
     GDF_NONINTERACTIVE_WAIT=0 \
-    "$runner" <<<$'2\n\ny\n\nQ\n' >/dev/null 2>&1 || true
+    "$runner" <<<$'2\nA\n\ny\n\nQ\n' >/dev/null 2>&1 || true
 
   local calls
   calls="$(cat "$base/calls/log.txt")"
@@ -310,10 +310,175 @@ test_dry_run_changes_nothing() {
   assert_not_contains "$calls" "QUIT_DRIVE" "Dry-run never quits Google Drive"
 }
 
+test_option1_allowlist_denylist() {
+  # shellcheck source=/dev/null
+  source "$REPO_ROOT/lib/option1.sh"
+
+  if ! declare -F _gdf_validate_menu_title >/dev/null 2>&1; then
+    fail "_gdf_validate_menu_title exists"
+    return
+  fi
+
+  if _gdf_validate_menu_title "Remove Download"; then
+    pass "allowlist accepts exact Remove Download"
+  else
+    fail "allowlist accepts exact Remove Download"
+  fi
+
+  if _gdf_validate_menu_title "Online only"; then
+    pass "allowlist accepts exact Online only"
+  else
+    fail "allowlist accepts exact Online only"
+  fi
+
+  local bad
+  for bad in "Move to Trash" "Delete" "Rename" "Duplicate" "Compress \"foo\"" "Remove Download and Trash" "Open"; do
+    if _gdf_validate_menu_title "$bad"; then
+      fail "denylist/allowlist rejects: $bad"
+    else
+      pass "denylist/allowlist rejects: $bad"
+    fi
+  done
+}
+
+test_option1_stops_on_first_failure() {
+  local runner="$REPO_ROOT/gdrive-fixer"
+  local base="$TMP_DIR/opt1_stop"
+  mkdir -p "$base"
+  setup_fake_env "$base"
+
+  # Add a second top-level file so 2 items are selected
+  printf 'second' >"$base/cloud/GoogleDrive-user1@example.com/My Drive/second.txt"
+
+  cat >"$base/calls/verify_fail_stub.sh" <<'EOF'
+#!/bin/bash
+printf 'VERIFY:%s\n' "$1" >>"$GDF_TEST_CALLS_LOG"
+# Fail verification on the first item
+exit 1
+EOF
+  chmod +x "$base/calls/verify_fail_stub.sh"
+
+  local out=""
+  out="$(GDF_DRIVEFS_ROOT="$base/drivefs" \
+    GDF_GROUP_CONTAINER_ROOT="$base/group" \
+    GDF_CLOUDSTORAGE_ROOT="$base/cloud" \
+    GDF_LOG_DIR="$base/logs" \
+    GDF_EVICT_CMD="$base/calls/evict_stub.sh" \
+    GDF_OFFLINE_OFF_CMD="$base/calls/offline_off_stub.sh" \
+    GDF_EVAL_CMD="$base/calls/eval_stub.sh" \
+    GDF_VERIFY_EVICT_CMD="$base/calls/verify_fail_stub.sh" \
+    GDF_TEST_CALLS_LOG="$base/calls/log.txt" \
+    GDF_NONINTERACTIVE_WAIT=0 \
+    "$runner" <<<$'1\nA\n\ny\n\nQ\n' 2>&1 || true)"
+
+  local evict_count
+  evict_count="$(grep -c '^EVICT:' "$base/calls/log.txt" || true)"
+  if [ "$evict_count" -eq 1 ]; then
+    pass "Option 1 stops after first verification failure"
+  else
+    fail "Option 1 stops after first verification failure (evicted $evict_count items)"
+  fi
+  assert_contains "$out" "Stopped" "Option 1 prints stop message on verification failure"
+}
+
+test_option1_accessibility_check() {
+  local runner="$REPO_ROOT/gdrive-fixer"
+  local base="$TMP_DIR/opt1_a11y"
+  mkdir -p "$base"
+  setup_fake_env "$base"
+
+  cat >"$base/calls/a11y_fail_stub.sh" <<'EOF'
+#!/bin/bash
+exit 1
+EOF
+  chmod +x "$base/calls/a11y_fail_stub.sh"
+
+  local out=""
+  out="$(GDF_DRIVEFS_ROOT="$base/drivefs" \
+    GDF_GROUP_CONTAINER_ROOT="$base/group" \
+    GDF_CLOUDSTORAGE_ROOT="$base/cloud" \
+    GDF_LOG_DIR="$base/logs" \
+    GDF_ACCESSIBILITY_CHECK_CMD="$base/calls/a11y_fail_stub.sh" \
+    GDF_EVICT_CMD="$base/calls/evict_stub.sh" \
+    GDF_OFFLINE_OFF_CMD="$base/calls/offline_off_stub.sh" \
+    GDF_EVAL_CMD="$base/calls/eval_stub.sh" \
+    GDF_TEST_CALLS_LOG="$base/calls/log.txt" \
+    GDF_NONINTERACTIVE_WAIT=0 \
+    "$runner" <<<$'1\nA\n\ny\n\nQ\n' 2>&1 || true)"
+
+  assert_contains "$out" "System Settings > Privacy & Security > Accessibility > Terminal" "Option 1 prints Accessibility instructions when missing"
+  local calls
+  calls="$(cat "$base/calls/log.txt")"
+  assert_not_contains "$calls" "EVICT:" "Option 1 does not evict when Accessibility is missing"
+}
+
+test_option1_test_one_flag() {
+  local runner="$REPO_ROOT/gdrive-fixer"
+  local base="$TMP_DIR/opt1_one"
+  mkdir -p "$base"
+  setup_fake_env "$base"
+
+  local target="$base/cloud/GoogleDrive-user1@example.com/My Drive/Projects/movie.mov"
+
+  # Default N aborts
+  GDF_CLOUDSTORAGE_ROOT="$base/cloud" \
+    GDF_LOG_DIR="$base/logs" \
+    GDF_EVICT_CMD="$base/calls/evict_stub.sh" \
+    GDF_OFFLINE_OFF_CMD="$base/calls/offline_off_stub.sh" \
+    GDF_EVAL_CMD="$base/calls/eval_stub.sh" \
+    GDF_TEST_CALLS_LOG="$base/calls/log.txt" \
+    "$runner" --test-one "$target" <<<$'\n' >/dev/null 2>&1 || true
+
+  assert_not_contains "$(cat "$base/calls/log.txt")" "EVICT:" "--test-one confirmation defaults to N"
+
+  # Confirm y evicts only that one file
+  GDF_CLOUDSTORAGE_ROOT="$base/cloud" \
+    GDF_LOG_DIR="$base/logs" \
+    GDF_EVICT_CMD="$base/calls/evict_stub.sh" \
+    GDF_OFFLINE_OFF_CMD="$base/calls/offline_off_stub.sh" \
+    GDF_EVAL_CMD="$base/calls/eval_stub.sh" \
+    GDF_TEST_CALLS_LOG="$base/calls/log.txt" \
+    "$runner" --test-one "$target" <<<$'y\n' >/dev/null 2>&1 || true
+
+  assert_contains "$(cat "$base/calls/log.txt")" "EVICT:$target" "--test-one evicts the single specified file"
+}
+
+test_option2_risky_categories_unticked_by_default() {
+  local runner="$REPO_ROOT/gdrive-fixer"
+  local base="$TMP_DIR/opt2_def"
+  mkdir -p "$base"
+  setup_fake_env "$base"
+
+  local out=""
+  out="$(GDF_DRIVEFS_ROOT="$base/drivefs" \
+    GDF_GROUP_CONTAINER_ROOT="$base/group" \
+    GDF_CLOUDSTORAGE_ROOT="$base/cloud" \
+    GDF_LOG_DIR="$base/logs" \
+    GDF_TRASH_CMD="$base/calls/trash_stub.sh" \
+    GDF_QUIT_DRIVE_CMD="$base/calls/quit_stub.sh" \
+    GDF_PGREP_DRIVE_CMD="$base/calls/pgrep_stub.sh" \
+    GDF_OPEN_DRIVE_CMD="$base/calls/open_stub.sh" \
+    GDF_TEST_CALLS_LOG="$base/calls/log.txt" \
+    GDF_NONINTERACTIVE_WAIT=0 \
+    "$runner" <<<$'2\n\ny\n\nQ\n' 2>&1 || true)"
+
+  assert_contains "$out" "may contain the only copy of a file you moved into Drive and then cancelled. Check the Trash before emptying." "Option 2 shows warning for canceled_uploads/lost_and_found"
+  local calls
+  calls="$(cat "$base/calls/log.txt")"
+  assert_contains "$calls" "TRASH:$base/drivefs/Crashpad/report.dmp" "Option 2 default still trashes Crashpad"
+  assert_not_contains "$calls" "canceled_uploads" "Option 2 unticks canceled_uploads by default"
+  assert_not_contains "$calls" "lost_and_found" "Option 2 unticks lost_and_found by default"
+}
+
 test_picker_commands
 test_option2_and_protected_files
 test_option1_evict_only
 test_dry_run_changes_nothing
+test_option1_allowlist_denylist
+test_option1_stops_on_first_failure
+test_option1_accessibility_check
+test_option1_test_one_flag
+test_option2_risky_categories_unticked_by_default
 
 printf '\nTests: %d total, %d passed, %d failed\n' "$TESTS_RUN" "$TESTS_PASSED" "$TESTS_FAILED"
 [ "$TESTS_FAILED" -eq 0 ]

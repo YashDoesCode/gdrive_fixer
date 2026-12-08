@@ -15,12 +15,13 @@ Local-only macOS disk cleanup tool for Google Drive for desktop.
 - Scans every GoogleDrive-* mount under ~/Library/CloudStorage/ for items that take up local disk space (downloaded files/folders and items marked Available offline).
 - Skips cloud-only dataless placeholders.
 - Shows an interactive checklist (all unchecked by default).
-- For each selected item: turns off Available offline locally if set, then triggers Finder's Remove Download via osascript (Apple removed fileproviderctl evict in macOS 14.4+).
-- Verifies the item remains visible in your Drive folder after eviction and prints space freed plus free disk space before and after.
+- Checks Accessibility permission (System Settings > Privacy & Security > Accessibility > Terminal) before acting.
+- Reads Finder menu titles before clicking, blocks any title containing Trash, Delete, Move, Rename, Duplicate, or Compress, and clicks only exact allowlisted titles (Remove Download, Online only). Note: fileproviderctl on macOS 27.2.1 (Build 26B131) has no evict subcommand (verified via fileproviderctl --help).
+- Processes one item at a time, verifies it is cloud-only and still exists at the same path after eviction, and stops the run on the first verification failure.
 
 2) Clean Drive caches, crash reports and cancelled uploads (moved to Trash)
 - Prompts to quit Google Drive cleanly via osascript and verifies exit with pgrep before touching ~/Library/Application Support/Google/DriveFS.
-- Shows verified disposable categories (all checked by default): Crashpad contents, DriveFS Logs (except active logs), canceled_uploads contents, lost_and_found contents, per-account content_cache and thumbnails_cache contents, and File Provider extension logs.
+- Shows verified disposable categories (Crashpad, Logs except active logs, per-account content_cache and thumbnails_cache, and File Provider extension logs checked by default; canceled_uploads and lost_and_found unticked by default with a warning because they may hold the only copy of a file).
 - Moves selected items to the macOS Trash via Finder delete (preserving Put Back), then restarts Google Drive.
 - Prints a summary table and reminds you that disk space is only freed once you empty the Trash.
 
@@ -42,9 +43,12 @@ Or run directly from Terminal:
 
 ```bash
 ./gdrive-fixer --dry-run
+./gdrive-fixer --test-one ~/Library/CloudStorage/GoogleDrive-<email>/My\ Drive/<file>
 ./gdrive-fixer --help
 ./gdrive-fixer
 ```
+
+Use --test-one <path> to test Option 1 on a single file with an extra y/N confirmation before running on a batch.
 
 Logs for every run are written to ~/Library/Logs/gdrive_fixer/<timestamp>.log.
 
@@ -78,7 +82,7 @@ Logs for every run are written to ~/Library/Logs/gdrive_fixer/<timestamp>.log.
 
 See docs/drivefs-layout.md for the verified on-disk layout and docs/known-issues.md for full details.
 
-- fileproviderctl evict removed in macOS 14.4+: https://developer.apple.com/documentation/fileprovider
+- fileproviderctl on macOS 27.2.1 (Build 26B131) has no evict subcommand (verified via fileproviderctl --help): https://developer.apple.com/documentation/fileprovider
 - Available offline re-download behavior: https://support.google.com/drive/answer/12178485
 - DriveFS troubleshooting and lost_and_found: https://support.google.com/drive/answer/2565956
 - Advanced Drive for desktop configuration: https://knowledge.workspace.google.com/admin/drive/advanced-drive-for-desktop-configuration

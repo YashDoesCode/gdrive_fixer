@@ -66,7 +66,13 @@ gdf_pick_items() {
   _GDF_SEL=()
   local i
   for ((i = 0; i < total; i++)); do
-    _GDF_SEL+=("$default_sel")
+    local item_def
+    item_def="$(_gdf_parse_item_field "${items[$i]}" 6)"
+    if [ "$item_def" = "0" ] || [ "$item_def" = "1" ]; then
+      _GDF_SEL+=("$item_def")
+    else
+      _GDF_SEL+=("$default_sel")
+    fi
   done
 
   local filter=""

@@ -171,36 +171,42 @@ gdf_run_option2() {
   local -a cat_labels=()
   local -a cat_dirs=()
   local -a cat_skip_cur=()
+  local -a cat_defaults=()
 
   if [ -d "$drivefs_root/Crashpad" ]; then
     cat_ids+=("crashpad")
     cat_labels+=("Crashpad crash reports")
     cat_dirs+=("$drivefs_root/Crashpad")
     cat_skip_cur+=("0")
+    cat_defaults+=("1")
   fi
   if [ -d "$drivefs_root/Logs" ]; then
     cat_ids+=("logs")
     cat_labels+=("DriveFS Logs (except active log)")
     cat_dirs+=("$drivefs_root/Logs")
     cat_skip_cur+=("1")
+    cat_defaults+=("1")
   fi
   if [ -d "$drivefs_root/canceled_uploads" ]; then
     cat_ids+=("canceled_uploads")
-    cat_labels+=("Cancelled uploads")
+    cat_labels+=("Cancelled uploads (unticked by default)")
     cat_dirs+=("$drivefs_root/canceled_uploads")
     cat_skip_cur+=("0")
+    cat_defaults+=("0")
   fi
   if [ -d "$drivefs_root/lost_and_found" ]; then
     cat_ids+=("lost_and_found")
-    cat_labels+=("Lost and found (sync conflict leftovers)")
+    cat_labels+=("Lost and found (unticked by default)")
     cat_dirs+=("$drivefs_root/lost_and_found")
     cat_skip_cur+=("0")
+    cat_defaults+=("0")
   fi
   if [ -d "$group_root/fp/Logs" ]; then
     cat_ids+=("fp_logs")
     cat_labels+=("File Provider extension logs")
     cat_dirs+=("$group_root/fp/Logs")
     cat_skip_cur+=("1")
+    cat_defaults+=("1")
   fi
 
   # Account-level disposable caches (never the account folder as a whole)
@@ -213,20 +219,24 @@ gdf_run_option2() {
       cat_labels+=("Account content_cache ($acc_name)")
       cat_dirs+=("$acc_dir/content_cache")
       cat_skip_cur+=("0")
+      cat_defaults+=("1")
     fi
     if [ -d "$acc_dir/thumbnails_cache" ]; then
       cat_ids+=("thumbnails_cache_$acc_name")
       cat_labels+=("Account thumbnails_cache ($acc_name)")
       cat_dirs+=("$acc_dir/thumbnails_cache")
       cat_skip_cur+=("0")
+      cat_defaults+=("1")
     fi
   done < <(find "$drivefs_root" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' -print0 2>/dev/null)
 
   local -a picker_items=()
+  local has_risky=0
   local idx
   for ((idx = 0; idx < ${#cat_ids[@]}; idx++)); do
     local c_dir="${cat_dirs[$idx]}"
     local c_skip="${cat_skip_cur[$idx]}"
+    local c_def="${cat_defaults[$idx]}"
     local item_count=0
     local total_bytes=0
     local entry
@@ -238,7 +248,10 @@ gdf_run_option2() {
     done < <(_gdf_collect_category_items "$c_dir" "$c_skip")
 
     if [ "$item_count" -gt 0 ]; then
-      picker_items+=("${idx}|${cat_labels[$idx]} (${item_count} item(s))|${total_bytes}||")
+      if [ "${cat_ids[$idx]}" = "canceled_uploads" ] || [ "${cat_ids[$idx]}" = "lost_and_found" ]; then
+        has_risky=1
+      fi
+      picker_items+=("${idx}|${cat_labels[$idx]} (${item_count} item(s))|${total_bytes}|||${c_def}")
     fi
   done
 
@@ -246,6 +259,10 @@ gdf_run_option2() {
     printf 'No DriveFS leftovers found to clean.\n'
     _gdf_restart_drive
     return 0
+  fi
+
+  if [ "$has_risky" -eq 1 ]; then
+    printf 'Warning: canceled_uploads and lost_and_found may contain the only copy of a file you moved into Drive and then cancelled. Check the Trash before emptying.\n'
   fi
 
   local selected_raw=""
