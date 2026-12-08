@@ -204,6 +204,43 @@ test_picker_commands() {
   fi
 }
 
+test_picker_continue_prompt_and_keys() {
+  # shellcheck source=/dev/null
+  source "$REPO_ROOT/lib/picker.sh"
+
+  local items=(
+    "alpha|100|0|acc1|0"
+    "beta|200|0|acc1|0"
+  )
+
+  # Test G continues
+  local out_g=""
+  if out_g="$(printf 'A\nG\ny\n' | GDF_PICKER_PAGE_SIZE=10 gdf_pick_items "Test" "0" "${items[@]}" 2>/dev/null)"; then
+    assert_contains "$out_g" "alpha" "picker G continues and returns selection"
+  else
+    fail "picker G continues and returns selection"
+  fi
+
+  # Test g continues
+  local out_g_lower=""
+  if out_g_lower="$(printf 'A\ng\ny\n' | GDF_PICKER_PAGE_SIZE=10 gdf_pick_items "Test" "0" "${items[@]}" 2>/dev/null)"; then
+    assert_contains "$out_g_lower" "beta" "picker g continues and returns selection"
+  else
+    fail "picker g continues and returns selection"
+  fi
+
+  # Test empty Enter continues and prompt text + repeated A message
+  local stderr_out=""
+  local stdout_out=""
+  local err_file="$TMP_DIR/picker_err.txt"
+  stdout_out="$(printf 'A\nA\n\ny\n' | GDF_PICKER_PAGE_SIZE=10 gdf_pick_items "Test" "0" "${items[@]}" 2>"$err_file")" || true
+  stderr_out="$(cat "$err_file")"
+
+  assert_contains "$stdout_out" "alpha" "picker empty Enter continues and returns selection"
+  assert_contains "$stderr_out" "Commands: A=select all  N=none  number/range=toggle  F=filter  P=page  E num=expand  G or Enter=continue  Q=back" "picker displays updated prompt line"
+  assert_contains "$stderr_out" "All items already selected. Press Enter or G to continue." "picker prints message on repeated A when all selected"
+}
+
 test_option2_and_protected_files() {
   local runner="$REPO_ROOT/gdrive-fixer"
   if [ ! -x "$runner" ]; then
@@ -471,6 +508,7 @@ test_option2_risky_categories_unticked_by_default() {
 }
 
 test_picker_commands
+test_picker_continue_prompt_and_keys
 test_option2_and_protected_files
 test_option1_evict_only
 test_dry_run_changes_nothing

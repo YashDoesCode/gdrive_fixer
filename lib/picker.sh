@@ -157,7 +157,7 @@ gdf_pick_items() {
 
     printf 'Page %d/%d | Selected: %d/%d (%s)\n' \
       "$page" "$total_pages" "$sel_count" "$total" "$(gdf_human_size "$sel_bytes")" >&2
-    printf 'Commands: [A]ll [N]one [num | 3-9 | 2,5,7] [F]ilter [P]age [E num] [Enter=go] [Q]uit: ' >&2
+    printf 'Commands: A=select all  N=none  number/range=toggle  F=filter  P=page  E num=expand  G or Enter=continue  Q=back: ' >&2
 
     local cmd=""
     if ! IFS= read -r cmd; then
@@ -168,7 +168,7 @@ gdf_pick_items() {
     cmd="$(printf '%s' "$cmd" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 
     case "$cmd" in
-      '')
+      '' | g | G)
         if [ "$sel_count" -eq 0 ]; then
           printf 'Nothing selected.\n' >&2
           return 1
@@ -197,10 +197,20 @@ gdf_pick_items() {
         return 1
         ;;
       a | A)
-        local v
+        local v all_already=1
         for ((v = 0; v < vis_count; v++)); do
-          _GDF_SEL[${visible[$v]}]="1"
+          if [ "${_GDF_SEL[${visible[$v]}]}" != "1" ]; then
+            all_already=0
+            break
+          fi
         done
+        if [ "$vis_count" -gt 0 ] && [ "$all_already" -eq 1 ]; then
+          printf 'All items already selected. Press Enter or G to continue.\n' >&2
+        else
+          for ((v = 0; v < vis_count; v++)); do
+            _GDF_SEL[${visible[$v]}]="1"
+          done
+        fi
         ;;
       n | N)
         local v
