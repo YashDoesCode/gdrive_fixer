@@ -1,0 +1,125 @@
+#!/bin/bash
+# gdrive-fixer: Local-only macOS disk cleanup for Google Drive for desktop.
+# Plain bash 3.2 compatible; no external runtime dependencies.
+
+set -euo pipefail
+
+_gdf_resolve_script_dir() {
+  local src="$0"
+  while [ -L "$src" ]; do
+    local dir
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    src="$(readlink "$src")"
+    case "$src" in
+      /*) ;;
+      *) src="$dir/$src" ;;
+    esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+
+GDF_ROOT="$(_gdf_resolve_script_dir)"
+export GDF_DRY_RUN=0
+
+# shellcheck source=/dev/null
+source "$GDF_ROOT/lib/picker.sh"
+# shellcheck source=/dev/null
+source "$GDF_ROOT/lib/option1.sh"
+# shellcheck source=/dev/null
+source "$GDF_ROOT/lib/option2.sh"
+
+GDF_LOG_DIR="${GDF_LOG_DIR:-$HOME/Library/Logs/gdrive_fixer}"
+mkdir -p "$GDF_LOG_DIR"
+GDF_LOG_FILE="$GDF_LOG_DIR/$(date '+%Y%m%d-%H%M%S').log"
+
+gdf_log() {
+  printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$GDF_LOG_FILE"
+}
+
+_gdf_usage() {
+  cat <<'EOF'
+Usage: gdrive-fixer [OPTIONS]
+
+Local-only macOS disk cleanup menu for Google Drive for desktop.
+Nothing in Google Drive cloud storage is ever changed or deleted.
+
+Options:
+  --dry-run    Show what would happen without changing anything
+  --help       Show this help message and exit
+EOF
+}
+
+_gdf_wait_keypress() {
+  if [ "${GDF_NONINTERACTIVE_WAIT:-1}" = "0" ]; then
+    return 0
+  fi
+  printf '\nPress Enter to return to the menu...'
+  IFS= read -r _ || true
+}
+
+main() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --dry-run)
+        GDF_DRY_RUN=1
+        export GDF_DRY_RUN
+        shift
+        ;;
+      --help | -h)
+        _gdf_usage
+        exit 0
+        ;;
+      *)
+        printf 'Unknown option: %s\n' "$1" >&2
+        _gdf_usage >&2
+        exit 2
+        ;;
+    esac
+  done
+
+  gdf_log "Started gdrive-fixer (dry_run=$GDF_DRY_RUN)"
+
+  while true; do
+    local free_space
+    free_space="$(df -h / | awk 'NR==2 {print $4 " free of " $2}')"
+
+    printf '\nGoogle Drive Fixer (local disk only, nothing in Google Drive is changed)\n'
+    if [ "$GDF_DRY_RUN" = "1" ]; then
+      printf '[DRY-RUN MODE: no files will be modified]\n'
+    fi
+    printf 'Free disk space: %s\n' "$free_space"
+    printf 'Log file: %s\n\n' "$GDF_LOG_FILE"
+    printf '1) Remove downloaded copies of Drive files from this Mac\n'
+    printf '2) Clean Drive caches, crash reports and cancelled uploads (moved to Trash)\n'
+    printf 'Q) Quit\n\n'
+    printf 'Choose an option: '
+
+    local choice=""
+    if ! IFS= read -r choice; then
+      break
+    fi
+
+    case "$choice" in
+      1)
+        gdf_log "Selected Option 1"
+        gdf_run_option1
+        _gdf_wait_keypress
+        ;;
+      2)
+        gdf_log "Selected Option 2"
+        gdf_run_option2
+        _gdf_wait_keypress
+        ;;
+      q | Q)
+        gdf_log "User quit"
+        printf 'Goodbye.\n'
+        break
+        ;;
+      *)
+        printf 'Invalid choice: %s\n' "$choice"
+        ;;
+    esac
+  done
+}
+
+main "$@"
