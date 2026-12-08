@@ -241,6 +241,21 @@ gdf_run_option1() {
         gdf_log "Failed offline-off: $target"
         continue
       fi
+    elif [ -d "$target" ]; then
+      local child pinned_failed=0
+      while IFS= read -r -d '' child; do
+        if _gdf_is_pinned "$child"; then
+          if ! _gdf_turn_off_offline "$child"; then
+            pinned_failed=1
+            break
+          fi
+        fi
+      done < <(find "$target" -type f -print0 2>/dev/null)
+      if [ "$pinned_failed" -eq 1 ]; then
+        printf '%-40s | %-12s | %s\n' "$bname" "0 B" "failed (could not turn off Available offline)"
+        gdf_log "Failed offline-off inside folder: $target"
+        continue
+      fi
     fi
 
     local evict_err=""
